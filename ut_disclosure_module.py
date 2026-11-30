@@ -193,6 +193,17 @@ def build_ut_disclosure_bytes(data):
     if state_code != 'UT':
         return None
 
+    # ── Provider branding (name/email only; wording + math unchanged) ───────
+    # Ness Capital is a DBA of FundGate LLC — trade name only (no "LLC").
+    global PROVIDER_NAME, PROVIDER_EMAIL
+    if data.get('isNess', False):
+        PROVIDER_NAME = 'Ness Capital'
+        PROVIDER_EMAIL = 'admin@nesscapitalfunding.com'
+    else:
+        PROVIDER_NAME = 'FundGate LLC'
+        PROVIDER_EMAIL = 'admin@fundgatellc.com'
+
+
     # ── Pull inputs ─────────────────────────────────────────────────────────
     _legal = (data.get('Merchant_Legal_Name', '') or '').strip()
     _dba = (data.get('Merchant_DBA', '') or '').strip()

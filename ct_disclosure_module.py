@@ -185,6 +185,17 @@ def build_ct_disclosure_bytes(data):
     if state_code != 'CT':
         return None
 
+    # ── Provider branding (name/email only; wording + math unchanged) ───────
+    # Ness Capital is a DBA of FundGate LLC — trade name only (no "LLC").
+    global PROVIDER_NAME, PROVIDER_EMAIL
+    if data.get('isNess', False):
+        PROVIDER_NAME = 'Ness Capital'
+        PROVIDER_EMAIL = 'admin@nesscapitalfunding.com'
+    else:
+        PROVIDER_NAME = 'FundGate LLC'
+        PROVIDER_EMAIL = 'admin@fundgatellc.com'
+
+
     # ── Pull inputs ─────────────────────────────────────────────────────────
     # Recipient name: when DBA differs from legal name, show "LEGAL DBA DBA".
     # Otherwise just legal name. Matches contract DBA handling logic.

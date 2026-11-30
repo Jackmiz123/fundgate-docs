@@ -160,8 +160,13 @@ def build_disclosure_bytes(data):
     # route — swap provider Name/Email so the disclosure is consistent with
     # the Fundkey-branded contract it'll be merged into.
     is_fundkey    = bool(data.get('isFundkey', False)) or bool(data.get('isCA', False))
-    provider_name  = 'Fundkey LLC' if is_fundkey else 'FundGate LLC'
-    provider_email = 'admin@fundkeyllc.com' if is_fundkey else 'admin@fundgatellc.com'
+    is_ness        = bool(data.get('isNess', False))
+    if is_ness:
+        provider_name  = 'Ness Capital'
+        provider_email = 'admin@nesscapitalfunding.com'
+    else:
+        provider_name  = 'Fundkey LLC' if is_fundkey else 'FundGate LLC'
+        provider_email = 'admin@fundkeyllc.com' if is_fundkey else 'admin@fundgatellc.com'
 
     two_signers   = data.get('twoSigners', False)
     merchant_name = (data.get('Merchant_Legal_Name', '') or '').upper()

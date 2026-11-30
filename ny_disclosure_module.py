@@ -241,7 +241,7 @@ def build_ny_disclosure_bytes(data):
         return None
 
     # NY disclosure is FundGate-only — hardcoded provider regardless of flags.
-    provider = 'FundGate LLC'
+    provider = 'Ness Capital' if data.get('isNess', False) else 'FundGate LLC'
 
     # ── Pull inputs ─────────────────────────────────────────────────────────
     merchant_name = (data.get('Merchant_Legal_Name', '') or '').upper()
