@@ -28,7 +28,7 @@ ENTITY_CFG = {
         'template': 'NESS_TEMPLATE_WEEKLY.docx',
         'name': 'Ness Capital',
         'email': 'admin@nesscapitalfunding.com',
-        'phone': '',
+        'phone': '347-566-8865',
     },
 }
 

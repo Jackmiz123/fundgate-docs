@@ -300,11 +300,15 @@ def fill_docx(data):
             '<w:t>Email: admin@fundgatellc.com</w:t>',
             '<w:t>Email: admin@fundkeyllc.com</w:t>'
         )
-    # ── Ness-only: swap the consumer-notice email to the Ness address ───────
+    # ── Ness-only: swap the consumer-notice email + phone to Ness's ─────────
     elif is_ness:
         doc = doc.replace(
             '<w:t>Email: admin@fundgatellc.com</w:t>',
             '<w:t>Email: admin@nesscapitalfunding.com</w:t>'
+        )
+        doc = doc.replace(
+            '<w:t>Phone: 631-772-9020</w:t>',
+            '<w:t>Phone: 347-566-8865</w:t>'
         )
 
     # ── Repurchase mid-block (3-tier vs 4-tier) ────────────────────────────

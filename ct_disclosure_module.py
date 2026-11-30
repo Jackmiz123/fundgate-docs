@@ -187,13 +187,15 @@ def build_ct_disclosure_bytes(data):
 
     # ── Provider branding (name/email only; wording + math unchanged) ───────
     # Ness Capital is a DBA of FundGate LLC — trade name only (no "LLC").
-    global PROVIDER_NAME, PROVIDER_EMAIL
+    global PROVIDER_NAME, PROVIDER_EMAIL, PROVIDER_PHONE
     if data.get('isNess', False):
         PROVIDER_NAME = 'Ness Capital'
         PROVIDER_EMAIL = 'admin@nesscapitalfunding.com'
+        PROVIDER_PHONE = '347-566-8865'
     else:
         PROVIDER_NAME = 'FundGate LLC'
         PROVIDER_EMAIL = 'admin@fundgatellc.com'
+        PROVIDER_PHONE = '631-772-9020'
 
 
     # ── Pull inputs ─────────────────────────────────────────────────────────
