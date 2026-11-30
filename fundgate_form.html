@@ -163,6 +163,12 @@ select{text-transform:uppercase;}
 .ds-row b{color:var(--text,#eef2f8);font-weight:700;text-align:right}
 .ds-row.ds-hl b{color:var(--accent,#00c2ff)}
 @media(max-width:1250px){.deal-summary{display:none!important}}
+
+/* section completion badges */
+.sec-status{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;letter-spacing:.3px;padding:3px 9px;border-radius:999px;vertical-align:middle;margin-left:8px;text-transform:uppercase;background:rgba(220,53,69,.12);color:#c0392b;border:1px solid rgba(220,53,69,.3);}
+.sec-status.complete{background:rgba(25,160,90,.14);color:#148a4e;border-color:rgba(25,160,90,.35);}
+.sec-status::before{content:"\25cf";font-size:9px;}
+.sec-status.complete::before{content:"\2713";font-size:11px;}
 </style>
 </head>
 <body>
@@ -403,7 +409,7 @@ select{text-transform:uppercase;}
 <div class="content" id="mainContent" style="display:none;">
   <!-- STEP 0 -->
   <div class="section-card visible" id="step0">
-    <div class="section-title"><div class="icon">🏢</div> Merchant Information</div>
+    <div class="section-title"><div class="icon">🏢</div> Merchant Information <span class="sec-status" id="st_step0">Incomplete</span></div>
     <div class="section-sub">Enter once — flows to all pages automatically</div>
     <div class="field-grid">
       <div class="field-wrap full"><label>Agreement Date</label><input type="date" id="Agreement_Date"></div>
@@ -425,7 +431,7 @@ select{text-transform:uppercase;}
 
   <!-- STEP 1 -->
   <div class="section-card" id="step1">
-    <div class="section-title"><div class="icon">💰</div> Deal Terms</div>
+    <div class="section-title"><div class="icon">💰</div> Deal Terms <span class="sec-status" id="st_step1">Incomplete</span></div>
     <div class="section-sub">Purchase price, amounts & fees</div>
     <div class="field-grid">
       <div class="field-wrap full"><label>Purchase Price</label><div class="input-prefix"><span>$</span><input type="text" id="Purchase_Price" placeholder="50,000.00" oninput="calcPurchasedAmt();calcAddendum()"></div></div>
@@ -544,7 +550,7 @@ select{text-transform:uppercase;}
 
   <!-- STEP 2 -->
   <div class="section-card" id="step2">
-    <div class="section-title"><div class="icon">🏦</div> Banking Details</div>
+    <div class="section-title"><div class="icon">🏦</div> Banking Details <span class="sec-status" id="st_step2">Incomplete</span></div>
     <div class="section-sub">ACH & account information for Appendix B</div>
     <div class="field-grid">
       <div class="field-wrap full"><label>Bank Name</label><input type="text" id="Bank_Name" placeholder="Chase, Bank of America, etc."></div>
@@ -557,7 +563,7 @@ select{text-transform:uppercase;}
 
   <!-- STEP 3 -->
   <div class="section-card" id="step3">
-    <div class="section-title"><div class="icon">✍️</div> Merchant & Guarantor</div>
+    <div class="section-title"><div class="icon">✍️</div> Merchant & Guarantor <span class="sec-status" id="st_step3">Incomplete</span></div>
     <div class="section-sub">Flows to all signature pages automatically</div>
     <div class="field-grid">
       <div class="field-wrap full"><label>Merchant #1 (Owner Print Name)</label><input type="text" id="Merchant_1" placeholder="Owner's full name"></div>
@@ -1707,7 +1713,13 @@ function showCloneBanner(merchantName) {
     var bk=document.getElementById('btnBack'); if(bk)bk.style.display='none';
     var nx=document.getElementById('btnNext');
     if(nx){ nx.textContent='⚡ Generate'; nx.className='btn btn-generate'; nx.onclick=function(){ generate(); }; }
-    try{ window.scrollTo(0,0); }catch(e){}
+    // Open at the top: run after the per-step autofocus observer (which would
+    // otherwise scroll to the last stacked section).
+    setTimeout(function(){ try{
+      var f=document.querySelector('#step0 input:not([type=hidden]), #step0 select');
+      if(f){ f.focus({preventScroll:true}); }
+      window.scrollTo(0,0);
+    }catch(e){} }, 0);
   }
   if(typeof window.selectDealType==='function'){
     var _sdt=window.selectDealType;
@@ -1772,6 +1784,35 @@ function showCloneBanner(merchantName) {
       return _dpdf.apply(this,arguments);
     };
   }
+})();
+</script>
+<script>
+/* ===== Section completion checkmarks (additive) ===== */
+(function(){
+  function has(id){ var e=document.getElementById(id); return !!(e && (e.value||'').toString().trim()); }
+  function payField(){ try{ return (typeof DEAL_TYPE!=='undefined' && DEAL_TYPE==='daily') ? 'Specific_Daily_Amount':'Specific_Weekly_Amount'; }catch(e){ return 'Specific_Weekly_Amount'; } }
+  function checked(id){ var e=document.getElementById(id); return !!(e && e.checked); }
+  function reqFor(step){
+    if(step==='step0') return ['Merchant_Legal_Name','Entity_Type','State_of_Organization','Executive_Office_Address','Federal_EIN'];
+    if(step==='step1') return ['Purchase_Price','Purchased_Amount','Specified_Percentage', payField(), 'ACH_Program_Fee_Percentage','Origination_Fee_Percentage'];
+    if(step==='step2') return ['Bank_Name','Routing_Number','Account_Number','Authorized_Signer_Name'];
+    if(step==='step3'){ var a=['Merchant_1','Owner_Guarantor_1','Guarantor_SSN','Guarantor_Driver_License'];
+      if(checked('twoSigners')) a=a.concat(['Owner_Guarantor_2','Guarantor_SSN_2','Guarantor_DL_2']); return a; }
+    return [];
+  }
+  function checkSections(){
+    ['step0','step1','step2','step3'].forEach(function(step){
+      var badge=document.getElementById('st_'+step); if(!badge)return;
+      var req=reqFor(step);
+      var done=req.every(has);
+      if(done){ badge.className='sec-status complete'; badge.textContent='Complete'; }
+      else { badge.className='sec-status'; badge.textContent='Incomplete'; }
+    });
+  }
+  document.addEventListener('input', checkSections, true);
+  document.addEventListener('change', checkSections, true);
+  setInterval(checkSections, 1000);
+  document.addEventListener('DOMContentLoaded', checkSections);
 })();
 </script>
 </body>
