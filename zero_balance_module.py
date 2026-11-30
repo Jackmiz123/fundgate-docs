@@ -29,6 +29,8 @@ ENTITY_CFG = {
         'name': 'Ness Capital',
         'email': 'admin@nesscapitalfunding.com',
         'phone': '347-566-8865',
+        'logo_file': 'ness_letter_logo.png',  # centered crop (template logo is left-weighted)
+        'logo_width': 2.5,
     },
 }
 
@@ -86,13 +88,17 @@ def build_zero_balance_letter(data):
         return r
 
     # ── Logo ──
-    logo_bytes = _extract_logo_bytes(cfg['template'])
-    logo_stream = io.BytesIO(logo_bytes)
+    if cfg.get('logo_file'):
+        logo_stream = open(os.path.join(_DIR, cfg['logo_file']), 'rb')
+        logo_width = Inches(cfg.get('logo_width', 3.2))
+    else:
+        logo_stream = io.BytesIO(_extract_logo_bytes(cfg['template']))
+        logo_width = Inches(3.2)
     logo_para = doc.add_paragraph()
     logo_para.alignment = WD_ALIGN_PARAGRAPH.CENTER
     logo_para.space_after = Pt(20)
     logo_run = logo_para.add_run()
-    logo_run.add_picture(logo_stream, width=Inches(3.2))
+    logo_run.add_picture(logo_stream, width=logo_width)
 
     # ── Horizontal line ──
     line_para = doc.add_paragraph()
