@@ -613,6 +613,10 @@ select{text-transform:uppercase;}
   <div class="check-circle">✓</div>
   <h2>Contract Ready!</h2>
   <p>Your FundGate Weekly Agreement has been generated.</p>
+  <div id="pdfPreviewWrap" style="display:none;margin:0 auto 16px;max-width:900px;">
+    <div style="font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;margin-bottom:8px;text-align:left;">Preview — review before downloading</div>
+    <iframe id="pdfPreviewFrame" title="PDF preview" style="width:100%;height:70vh;min-height:480px;border:1px solid var(--border);border-radius:12px;background:#fff;"></iframe>
+  </div>
   <div id="downloadButtons"></div>
   <button class="btn-dl btn-dl-edit" onclick="editDeal()">✏️ Edit Deal</button>
   <button class="btn-dl btn-dl-new" onclick="resetForm()">+ New Deal</button>
@@ -1689,6 +1693,85 @@ function showCloneBanner(merchantName) {
     });
     document.querySelectorAll('.section-card').forEach(function(c){mo.observe(c,{attributes:true,attributeFilter:['class']});});
   }catch(e){}
+})();
+</script>
+<script>
+/* ===== UI efficiency v2: one-page form, auto-format, PDF preview (all additive) ===== */
+(function(){
+  // ---- 1) One-page form: show all input steps at once, single Generate button ----
+  function applyOnePage(){
+    ['step0','step1','step2','step3'].forEach(function(id){var e=document.getElementById(id); if(e)e.classList.add('visible');});
+    var s4=document.getElementById('step4'); if(s4)s4.classList.remove('visible');
+    var pw=document.getElementById('progressWrap'); if(pw)pw.style.display='none';
+    var nav=document.getElementById('navRow'); if(nav)nav.style.display='flex';
+    var bk=document.getElementById('btnBack'); if(bk)bk.style.display='none';
+    var nx=document.getElementById('btnNext');
+    if(nx){ nx.textContent='⚡ Generate'; nx.className='btn btn-generate'; nx.onclick=function(){ generate(); }; }
+    try{ window.scrollTo(0,0); }catch(e){}
+  }
+  if(typeof window.selectDealType==='function'){
+    var _sdt=window.selectDealType;
+    window.selectDealType=function(){ var r=_sdt.apply(this,arguments); try{applyOnePage();}catch(e){} return r; };
+  }
+  if(typeof window.editDeal==='function'){
+    var _edit=window.editDeal;
+    window.editDeal=function(){ var r=_edit.apply(this,arguments); try{applyOnePage();}catch(e){} return r; };
+  }
+
+  // ---- 2) Auto-format as you type (display only; getData re-formats for the server) ----
+  function moneyFmt(v){ var n=parseFloat((v||'').toString().replace(/[^0-9.]/g,'')); if(isNaN(n))return v; return n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}); }
+  var MONEY_IDS=['Purchase_Price','Purchased_Amount','Specific_Weekly_Amount','Specific_Daily_Amount','Repurchase_30_Day_Amount','Repurchase_31_60_Day_Amount','Repurchase_31_45_Day_Amount','Repurchase_46_60_Day_Amount','After_60_Day_Amount','Prior_Balance_Amount','Third_Party_Amount','CA_Avg_Monthly_Revenue','NY_Avg_Monthly_Revenue','CT_Broker_Amount','UT_Broker_Amount','VA_Broker_Amount','payoff_original_amount','payoff_balance','payoff_wire_amount'];
+  MONEY_IDS.forEach(function(id){ var el=document.getElementById(id); if(!el)return; el.addEventListener('blur',function(){ if(el.value && el.value.trim()) el.value=moneyFmt(el.value); }); });
+  function liveFmt(id,fn){ var el=document.getElementById(id); if(!el||typeof fn!=='function')return; el.addEventListener('input',function(){ el.value=fn(el.value); }); }
+  liveFmt('Federal_EIN', window.fmtEIN);
+  liveFmt('Business_Phone', window.fmtPhone);
+  liveFmt('Guarantor_SSN', window.fmtSSN);
+  liveFmt('Guarantor_SSN_2', window.fmtSSN);
+
+  // ---- 3) In-browser PDF preview before download ----
+  async function previewPdf(){
+    try{
+      if(typeof savedData==='undefined'||!savedData) return;
+      var isMobile=/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)&&window.innerWidth<1024;
+      if(isMobile) return; // iframe PDF preview unreliable on mobile; keep download-only
+      var wrap=document.getElementById('pdfPreviewWrap'), frame=document.getElementById('pdfPreviewFrame');
+      if(!wrap||!frame) return;
+      var isFundkey=!!savedData.isFundkey, isNess=!!savedData.isNess;
+      var endpoint=isNess?'/generate/dba/pdf':(isFundkey?'/generate/fundkey/pdf':'/generate/pdf');
+      wrap.style.display='';
+      var resp=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(savedData)});
+      if(!resp.ok){ wrap.style.display='none'; return; }
+      var blob=await resp.blob();
+      if(window.__pdfUrl){ try{URL.revokeObjectURL(window.__pdfUrl);}catch(e){} }
+      window.__pdfUrl=URL.createObjectURL(blob); window.__pdfBlob=blob;
+      frame.src=window.__pdfUrl;
+    }catch(e){ var w=document.getElementById('pdfPreviewWrap'); if(w)w.style.display='none'; }
+  }
+  if(typeof window.generate==='function'){
+    var _gen=window.generate;
+    window.generate=function(){ var r=_gen.apply(this,arguments); try{ window.__pdfBlob=null; var w=document.getElementById('pdfPreviewWrap'); if(w)w.style.display='none'; previewPdf(); }catch(e){} return r; };
+  }
+  // Reuse the previewed blob for an instant download (no re-fetch) when available.
+  if(typeof window.downloadPdf==='function'){
+    var _dpdf=window.downloadPdf;
+    window.downloadPdf=function(){
+      try{
+        if(window.__pdfBlob && window.__pdfUrl && typeof savedData!=='undefined' && savedData){
+          var isFundkey=!!savedData.isFundkey, isNess=!!savedData.isNess;
+          var deal=(savedData.dealType==='daily'?'Daily':'Weekly');
+          var state=(savedData.State_of_Organization||'').toUpperCase();
+          var statePart=((isFundkey||isNess)&&state)?('_'+state):'';
+          var prefix=isNess?('NessCapital_'+deal+statePart):(isFundkey?('Fundkey_'+deal+statePart):('FundGate_'+deal));
+          var name=prefix+'_'+((savedData.Merchant_DBA||'Contract').replace(/\s+/g,'_'))+'_'+((savedData.Agreement_Date||'').replace(/\//g,'-'))+'.pdf';
+          var a=document.createElement('a'); a.href=window.__pdfUrl; a.download=name;
+          document.body.appendChild(a); a.click();
+          setTimeout(function(){ try{document.body.removeChild(a);}catch(e){} },500);
+          return;
+        }
+      }catch(e){}
+      return _dpdf.apply(this,arguments);
+    };
+  }
 })();
 </script>
 </body>
