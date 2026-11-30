@@ -198,7 +198,7 @@ def cover(data, deal):
     mrows=''.join(f'<div class=mrow><div class=ml>{esc(l)}</div><div class=mv>{esc((data.get(k,"") or "").upper())}</div></div>' for l,k in MERCH)
     cds=''.join(f'<div class=card><div class=k>{esc(l)}</div><div class=v>{esc(data.get(k,""))}</div></div>' for l,k in cards)
     return (topbar('Sale of Future Receipts Agreement','Dated '+_fmt_date(agr))+
-        '<div class=prov>Ness Capital &nbsp;&bull;&nbsp; 1202 Avenue U, Suite 1175, Brooklyn NY 11229 &nbsp;&bull;&nbsp; 631-772-9020 &nbsp;&bull;&nbsp; admin@nesscapitalfunding.com</div>'+
+        '<div class=prov>Ness Capital &nbsp;&bull;&nbsp; 1202 Avenue U, Suite 1175, Brooklyn NY 11229 &nbsp;&bull;&nbsp; 347-566-8865 &nbsp;&bull;&nbsp; admin@nesscapitalfunding.com</div>'+
         f'<div class=intro>{esc(intro)}</div><div class=sec-h>Merchant Information</div>{mrows}'+
         f'<div class=cards>{cds}</div>'+
         f'<div class=explain><b>What is the Initial Specific {amt} Amount?</b><br>{esc(explain)}</div>')

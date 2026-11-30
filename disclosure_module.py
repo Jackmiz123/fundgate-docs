@@ -164,9 +164,11 @@ def build_disclosure_bytes(data):
     if is_ness:
         provider_name  = 'Ness Capital'
         provider_email = 'admin@nesscapitalfunding.com'
+        provider_phone = '347-566-8865'
     else:
         provider_name  = 'Fundkey LLC' if is_fundkey else 'FundGate LLC'
         provider_email = 'admin@fundkeyllc.com' if is_fundkey else 'admin@fundgatellc.com'
+        provider_phone = '631-772-9020'
 
     two_signers   = data.get('twoSigners', False)
     merchant_name = (data.get('Merchant_Legal_Name', '') or '').upper()
@@ -245,7 +247,7 @@ def build_disclosure_bytes(data):
         _para([_run('Provider', bold=True)], after=40),
         _para([_run(f'Name: {provider_name}', bold=True)], after=40),
         _para([_run('Address: 1202 Avenue U, Suite 1175, Brooklyn NY 11229', bold=True)], after=40),
-        _para([_run('Phone Number: 631-772-9020', bold=True)], after=40),
+        _para([_run(f'Phone Number: {provider_phone}', bold=True)], after=40),
         _para([_run(f'E-mail Address: {provider_email}', bold=True)], after=40),
     ]
     desc_para = _para(
