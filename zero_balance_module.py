@@ -31,6 +31,9 @@ ENTITY_CFG = {
         'phone': '347-566-8865',
         'logo_file': 'ness_letter_logo.png',  # centered crop (template logo is left-weighted)
         'logo_width': 2.5,
+        'logo_space_before': 10,  # drop the logo down a touch
+        'logo_space_after': 4,    # sit it closer to the divider line
+        'tight_rule': True,       # pull the divider line up to the logo
     },
 }
 
@@ -96,7 +99,8 @@ def build_zero_balance_letter(data):
         logo_width = Inches(3.2)
     logo_para = doc.add_paragraph()
     logo_para.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    logo_para.space_after = Pt(20)
+    logo_para.space_before = Pt(cfg.get('logo_space_before', 0))
+    logo_para.space_after = Pt(cfg.get('logo_space_after', 20))
     logo_run = logo_para.add_run()
     logo_run.add_picture(logo_stream, width=logo_width)
 
@@ -104,6 +108,8 @@ def build_zero_balance_letter(data):
     line_para = doc.add_paragraph()
     line_para.space_before = Pt(0)
     line_para.space_after = Pt(16)
+    if cfg.get('tight_rule'):
+        line_para.paragraph_format.line_spacing = Pt(2)
     pPr = line_para._element.get_or_add_pPr()
     from lxml import etree
     nsmap = {'w': 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'}
