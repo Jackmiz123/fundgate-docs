@@ -1635,7 +1635,7 @@ function showCloneBanner(merchantName) {
   function update(){
     var panel=document.getElementById('dealSummary'); if(!panel)return;
     if(!visible('mainContent')){panel.style.display='none';return;}
-    panel.style.display='';
+    panel.style.display='block';
     try{
       var pp=num('Purchase_Price'),pa=num('Purchased_Amount');
       var factor=pp>0?(pa/pp):0;
