@@ -23,8 +23,13 @@ from disclosure_module import (
 def build_nostate_disclosure_bytes(data):
     # ── Branding (entity-aware, mirrors the state module) ───────────────────
     is_fundkey     = bool(data.get('isFundkey', False)) or bool(data.get('isCA', False))
-    provider_name  = 'Fundkey LLC' if is_fundkey else 'FundGate LLC'
-    provider_email = 'admin@fundkeyllc.com' if is_fundkey else 'admin@fundgatellc.com'
+    is_ness        = bool(data.get('isNess', False))
+    if is_ness:
+        provider_name  = 'Ness Capital'
+        provider_email = 'admin@nesscapitalfunding.com'
+    else:
+        provider_name  = 'Fundkey LLC' if is_fundkey else 'FundGate LLC'
+        provider_email = 'admin@fundkeyllc.com' if is_fundkey else 'admin@fundgatellc.com'
 
     two_signers   = data.get('twoSigners', False)
     merchant_name = (data.get('Merchant_Legal_Name', '') or '').upper()

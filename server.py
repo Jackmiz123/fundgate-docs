@@ -30,6 +30,10 @@ TEMPLATE_DAILY  = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'FUND
 # CA-only templates (Fundkey LLC branding) — used ONLY by /generate/ca routes
 TEMPLATE_WEEKLY_CA = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'FUNDKEY_TEMPLATE_WEEKLY.docx')
 TEMPLATE_DAILY_CA  = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'FUNDKEY_TEMPLATE_DAILY.docx')
+# Ness Capital templates (DBA of FundGate LLC) — used ONLY by /generate/dba.
+# Same legal wording as FundGate; Ness logo + trade name + email only.
+TEMPLATE_WEEKLY_NESS = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'NESS_TEMPLATE_WEEKLY.docx')
+TEMPLATE_DAILY_NESS  = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'NESS_TEMPLATE_DAILY.docx')
 FORM            = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fundgate_form.html')
 FORM_BROKER     = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fundgate_form_broker.html')
 DEALS_PAGE      = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'deals_page.html')
@@ -135,7 +139,12 @@ def fill_docx(data):
     # Fundkey flag — when True, use Fundkey-branded templates instead of
     # FundGate. Legacy 'isCA' is accepted as an alias for backwards compat.
     is_fundkey = bool(data.get('isFundkey', False) or data.get('isCA', False))
-    if is_fundkey:
+    # Ness Capital DBA — its own templates (Ness logo + trade name + email),
+    # identical legal wording to FundGate.
+    is_ness = bool(data.get('isNess', False))
+    if is_ness:
+        template = TEMPLATE_DAILY_NESS if is_daily else TEMPLATE_WEEKLY_NESS
+    elif is_fundkey:
         template = TEMPLATE_DAILY_CA if is_daily else TEMPLATE_WEEKLY_CA
     else:
         template = TEMPLATE_DAILY if is_daily else TEMPLATE_WEEKLY
@@ -290,6 +299,12 @@ def fill_docx(data):
         doc = doc.replace(
             '<w:t>Email: admin@fundgatellc.com</w:t>',
             '<w:t>Email: admin@fundkeyllc.com</w:t>'
+        )
+    # ── Ness-only: swap the consumer-notice email to the Ness address ───────
+    elif is_ness:
+        doc = doc.replace(
+            '<w:t>Email: admin@fundgatellc.com</w:t>',
+            '<w:t>Email: admin@nesscapitalfunding.com</w:t>'
         )
 
     # ── Repurchase mid-block (3-tier vs 4-tier) ────────────────────────────
@@ -574,6 +589,24 @@ def docx_to_pdf(docx_bytes):
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
+
+def _prepend_disclosure_pdf(disc_docx_bytes, contract_pdf_bytes):
+    """Render the disclosure .docx to PDF (LibreOffice) and put those pages in
+    front of the Ness contract PDF. Falls back to the contract alone on error."""
+    try:
+        from pypdf import PdfWriter, PdfReader
+        disc_pdf = docx_to_pdf(disc_docx_bytes)
+        writer = PdfWriter()
+        for src in (disc_pdf, contract_pdf_bytes):
+            for page in PdfReader(io.BytesIO(src)).pages:
+                writer.add_page(page)
+        buf = io.BytesIO()
+        writer.write(buf)
+        return buf.getvalue()
+    except Exception as _e:
+        print(f'[ness] disclosure prepend failed, returning contract only: {_e}')
+        return contract_pdf_bytes
+
 def safe_filename(data, ext):
     deal = data.get('dealType', 'weekly').capitalize()
     dba  = re.sub(r'\s+', '_', data.get('Merchant_DBA') or data.get('Merchant_Legal_Name','Contract'))
@@ -583,6 +616,15 @@ def safe_filename(data, ext):
 def safe_filename_ca(data, ext):
     """Legacy alias retained for any internal callers — same as Fundkey filename."""
     return safe_filename_fundkey(data, ext)
+
+def safe_filename_ness(data, ext):
+    """Ness Capital entity filename. State included so Jack can scan by state."""
+    deal = data.get('dealType', 'weekly').capitalize()
+    state = (data.get('State_of_Organization') or '').upper().strip()
+    state_part = f'_{state}' if state else ''
+    dba  = re.sub(r'\s+', '_', data.get('Merchant_DBA') or data.get('Merchant_Legal_Name','Contract'))
+    date = (data.get('Agreement_Date','') or '').replace('/','_')
+    return f"NessCapital_{deal}{state_part}_{dba}_{date}.{ext}"
 
 def safe_filename_fundkey(data, ext):
     """Fundkey entity filename. State included so Jack can scan by state."""
@@ -806,6 +848,71 @@ class Handler(BaseHTTPRequestHandler):
                 try:
                     deal_type = (data.get('dealType') or '').lower() or 'weekly'
                     db_module.save_deal(data, entity='Fundkey', deal_type=deal_type)
+                except Exception as _save_err:
+                    print(f'[db] auto-save failed: {_save_err}')
+            except Exception as e:
+                self.send_response(500)
+                self.send_header('Content-Type','application/json')
+                self.send_header('Access-Control-Allow-Origin','*')
+                self.end_headers()
+                self.wfile.write(json.dumps({'error': str(e)}).encode())
+        elif self.path in ('/generate/dba', '/generate/dba/pdf'):
+            # Ness Capital route — DBA of FundGate LLC. Uses Ness-branded
+            # templates and brands the disclosures "Ness Capital" via isNess.
+            # Disclosure routing is IDENTICAL to FundGate (NY/CT/UT/VA/generic/
+            # no-state) EXCEPT California is never offered or built here.
+            want_pdf = True if BROKER_MODE else self.path.endswith('/pdf')
+            length = int(self.headers.get('Content-Length', 0))
+            data = json.loads(self.rfile.read(length))
+            try:
+                # Flag the request as a Ness deal — drives template selection
+                # in fill_docx AND provider branding in the disclosure modules.
+                data['isNess'] = True
+                # Guard: Ness does not fund California. If CA somehow arrives,
+                # reject rather than silently routing it anywhere.
+                state = (data.get('State_of_Organization') or '').upper().strip()
+                if state == 'CA':
+                    raise Exception('Ness Capital does not fund California (CA).')
+                # Contract (Ness-branded template, filled from the form inputs).
+                contract_docx = fill_docx(data)
+                # Same disclosure selection as the FundGate route — never CA.
+                if state == 'NY':
+                    disc_bytes = build_ny_disclosure_bytes(data)
+                elif state == 'CT':
+                    disc_bytes = build_ct_disclosure_bytes(data)
+                elif state == 'UT':
+                    disc_bytes = build_ut_disclosure_bytes(data)
+                elif state == 'VA':
+                    disc_bytes = build_va_disclosure_bytes(data)
+                else:
+                    disc_bytes = build_disclosure_bytes(data)
+                if disc_bytes is None and data.get('includeNoStateCFD'):
+                    disc_bytes = build_nostate_disclosure_bytes(data)
+                if want_pdf:
+                    # Ness uses the Modern-Clean HTML renderer (headless Chromium).
+                    import ness_render
+                    contract_pdf = ness_render.render_pdf(contract_docx, data)
+                    # Disclosure pages (if any) go in front of the contract.
+                    out_bytes = _prepend_disclosure_pdf(disc_bytes, contract_pdf) if disc_bytes else contract_pdf
+                    mime      = 'application/pdf'
+                    fname     = safe_filename_ness(data, 'pdf')
+                else:
+                    # Editable fallback: the plain Ness template .docx (no Modern-Clean
+                    # styling — that layout exists only in the PDF).
+                    out_bytes = contract_docx
+                    mime      = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+                    fname     = safe_filename_ness(data, 'docx')
+                self.send_response(200)
+                self.send_header('Content-Type', mime)
+                self.send_header('Content-Disposition', f'attachment; filename="{fname}"; filename*=UTF-8''{fname}')
+                self.send_header('Content-Length', str(len(out_bytes)))
+                self.send_header('Access-Control-Allow-Origin','*')
+                self.end_headers()
+                self.wfile.write(out_bytes)
+                # Best-effort auto-save to deals DB (never blocks the response).
+                try:
+                    deal_type = (data.get('dealType') or '').lower() or 'weekly'
+                    db_module.save_deal(data, entity='Ness Capital', deal_type=deal_type)
                 except Exception as _save_err:
                     print(f'[db] auto-save failed: {_save_err}')
             except Exception as e:
