@@ -298,6 +298,16 @@ select{text-transform:uppercase;}
         <div class="lb-title">Daily Contract</div>
         <div class="lb-sub">Debits every business day</div>
       </button>
+      <button class="landing-btn" onclick="showPayoffForm('ness')">
+        <div class="lb-icon">💲</div>
+        <div class="lb-title">Payoff Letter</div>
+        <div class="lb-sub">Balance &amp; wire details</div>
+      </button>
+      <button class="landing-btn" onclick="showZeroBalanceForm('ness')">
+        <div class="lb-icon">📄</div>
+        <div class="lb-title">Zero Balance</div>
+        <div class="lb-sub">Account paid in full</div>
+      </button>
     </div>
   </div>
 
@@ -983,8 +993,8 @@ function backToDocumentType() {
 }
 
 function showPayoffForm(entity) {
-  LETTER_ENTITY = (entity === 'fundkey') ? 'fundkey' : 'fundgate';
-  const label = LETTER_ENTITY === 'fundkey' ? 'FundKey' : 'FundGate';
+  LETTER_ENTITY = (entity === 'fundkey') ? 'fundkey' : (entity === 'ness') ? 'ness' : 'fundgate';
+  const label = LETTER_ENTITY === 'fundkey' ? 'FundKey' : LETTER_ENTITY === 'ness' ? 'Ness Capital' : 'FundGate';
   document.getElementById('landingScreen').style.display = 'none';
   document.getElementById('payoffContent').style.display = '';
   document.getElementById('navRow').style.display = 'none';
@@ -997,8 +1007,8 @@ function showPayoffForm(entity) {
 }
 
 function showZeroBalanceForm(entity) {
-  LETTER_ENTITY = (entity === 'fundkey') ? 'fundkey' : 'fundgate';
-  const label = LETTER_ENTITY === 'fundkey' ? 'FundKey' : 'FundGate';
+  LETTER_ENTITY = (entity === 'fundkey') ? 'fundkey' : (entity === 'ness') ? 'ness' : 'fundgate';
+  const label = LETTER_ENTITY === 'fundkey' ? 'FundKey' : LETTER_ENTITY === 'ness' ? 'Ness Capital' : 'FundGate';
   document.getElementById('landingScreen').style.display = 'none';
   document.getElementById('zeroBalanceContent').style.display = '';
   document.getElementById('navRow').style.display = 'none';
@@ -1037,7 +1047,7 @@ async function generateZeroBalance(format, btn) {
     if (!resp.ok) { const e = await resp.json(); throw new Error(e.error || 'Server error'); }
     const blob = await resp.blob();
     const ext = format === 'pdf' ? 'pdf' : 'docx';
-    const prefix = LETTER_ENTITY === 'fundkey' ? 'FundKey' : 'FundGate';
+    const prefix = LETTER_ENTITY === 'fundkey' ? 'FundKey' : LETTER_ENTITY === 'ness' ? 'NessCapital' : 'FundGate';
     const name = `${prefix}_ZeroBalance_${data.zb_merchant.replace(/\s+/g,'_')}_${data.zb_date.replace(/\//g,'-')}.${ext}`;
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
     document.body.appendChild(a); a.click();
@@ -1095,7 +1105,7 @@ async function generatePayoff(format, btn) {
     if (!resp.ok) { const e = await resp.json(); throw new Error(e.error || 'Server error'); }
     const blob = await resp.blob();
     const ext = format === 'pdf' ? 'pdf' : 'docx';
-    const prefix = LETTER_ENTITY === 'fundkey' ? 'FundKey' : 'FundGate';
+    const prefix = LETTER_ENTITY === 'fundkey' ? 'FundKey' : LETTER_ENTITY === 'ness' ? 'NessCapital' : 'FundGate';
     const name = `${prefix}_Payoff_${data.payoff_merchant.replace(/\s+/g,'_')}_${data.payoff_date.replace(/\//g,'-')}.${ext}`;
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);

@@ -931,7 +931,8 @@ class Handler(BaseHTTPRequestHandler):
                     raise Exception('Missing required payoff letter fields')
                 merchant = re.sub(r'\s+', '_', data.get('payoff_merchant', 'Payoff'))
                 date_str = (data.get('payoff_date', '') or '').replace('/', '_')
-                prefix = 'FundKey' if (data.get('entity') or '').strip().lower() == 'fundkey' else 'FundGate'
+                _ent = (data.get('entity') or '').strip().lower()
+                prefix = 'NessCapital' if _ent == 'ness' else ('FundKey' if _ent == 'fundkey' else 'FundGate')
                 if want_pdf:
                     out_bytes = docx_to_pdf(docx_bytes)
                     mime = 'application/pdf'
@@ -963,7 +964,8 @@ class Handler(BaseHTTPRequestHandler):
                     raise Exception('Missing required zero balance letter fields')
                 merchant = re.sub(r'\s+', '_', data.get('zb_merchant', 'ZeroBalance'))
                 date_str = (data.get('zb_date', '') or '').replace('/', '_')
-                prefix = 'FundKey' if (data.get('entity') or '').strip().lower() == 'fundkey' else 'FundGate'
+                _ent = (data.get('entity') or '').strip().lower()
+                prefix = 'NessCapital' if _ent == 'ness' else ('FundKey' if _ent == 'fundkey' else 'FundGate')
                 if want_pdf:
                     out_bytes = docx_to_pdf(docx_bytes)
                     mime = 'application/pdf'

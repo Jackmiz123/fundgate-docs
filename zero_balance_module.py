@@ -22,6 +22,14 @@ ENTITY_CFG = {
         'email': 'admin@fundkeyllc.com',
         'phone': '',
     },
+    # Ness Capital is a DBA of FundGate LLC. Phone left blank until the new
+    # Ness number is issued (the closing omits the phone line when empty).
+    'ness': {
+        'template': 'NESS_TEMPLATE_WEEKLY.docx',
+        'name': 'Ness Capital',
+        'email': 'admin@nesscapitalfunding.com',
+        'phone': '',
+    },
 }
 
 
