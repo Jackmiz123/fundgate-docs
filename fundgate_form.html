@@ -589,14 +589,14 @@ select{text-transform:uppercase;}
       </div>
 
       <hr class="section-divider">
-      <div class="field-wrap full" style="display:flex;align-items:center;gap:12px;">
-        <input type="checkbox" id="includeNoStateCFD" style="width:20px;height:20px;accent-color:var(--accent);cursor:pointer;" onchange="toggleCFD()">
-        <label for="includeNoStateCFD" style="font-weight:600;cursor:pointer;margin:0;">Include Commercial Financing Disclosure (no-state / refinance net amount)</label>
-      </div>
-      <div id="cfdFields" style="display:none;width:100%;">
-        <div class="field-wrap full"><label>Amount deducted for prior balance paid to us</label><div class="input-prefix"><span>$</span><input type="text" id="Prior_Balance_Amount" placeholder="0.00"></div></div>
-        <div class="field-wrap full"><label>Amount paid to third parties on your behalf (optional)</label><div class="input-prefix"><span>$</span><input type="text" id="Third_Party_Amount" placeholder="0.00"></div></div>
-        <div class="section-sub" style="margin-top:4px;line-height:1.4;">Fees, funding, payback and payment terms pull automatically from Deal Terms. Net Funds Disbursed = Funding Provided &minus; fees &minus; prior balance &minus; third parties. Takes the place of the state disclosure for this deal.</div>
+      <div class="section-sub" style="font-weight:700;color:var(--text);margin-bottom:6px;">Refinance / payoff amounts</div>
+      <div class="field-wrap full"><label>Amount deducted for prior balance paid to us</label><div class="input-prefix"><span>$</span><input type="text" id="Prior_Balance_Amount" placeholder="0.00"></div></div>
+      <div class="field-wrap full"><label>Amount paid to third parties on your behalf (optional)</label><div class="input-prefix"><span>$</span><input type="text" id="Third_Party_Amount" placeholder="0.00"></div></div>
+      <div class="section-sub" style="margin-top:4px;line-height:1.4;">These flow into the state disclosure. Most state disclosures (NY, CT, UT, generic) already show the net; VA does not, by statute. Net Funds Disbursed = Funding Provided &minus; fees &minus; prior balance &minus; third parties.</div>
+
+      <div class="field-wrap full" style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:16px;">
+        <label for="includeNoStateCFD" style="font-weight:600;cursor:pointer;margin:0;">Print Non-State Disclosure With Agreement <span style="font-weight:400;color:var(--muted);font-size:12px;display:block;margin-top:2px;">Adds a net-funds disclosure page in front of the contract, on top of the state disclosure. Use it when the merchant wants to see the net.</span></label>
+        <label class="toggle"><input type="checkbox" id="includeNoStateCFD"><span class="toggle-slider"></span></label>
       </div>
     </div>
   </div>
@@ -1259,8 +1259,10 @@ function toggleSigner2() {
   document.getElementById('signer2Fields').style.display = show ? 'contents' : 'none';
 }
 function toggleCFD() {
-  const show = document.getElementById('includeNoStateCFD').checked;
-  document.getElementById('cfdFields').style.display = show ? 'contents' : 'none';
+  // Prior-balance / third-party fields are always visible now; the toggle only
+  // controls whether the non-state disclosure prints. Kept null-safe.
+  var cf = document.getElementById('cfdFields');
+  if (cf) cf.style.display = document.getElementById('includeNoStateCFD').checked ? 'contents' : 'none';
 }
 // Format SSN: XXX-XX-XXXX
 function fmtSSN(val) {
@@ -1751,12 +1753,14 @@ function showCloneBanner(merchantName) {
       var isFundkey=!!savedData.isFundkey, isNess=!!savedData.isNess;
       var endpoint=isNess?'/generate/dba/pdf':(isFundkey?'/generate/fundkey/pdf':'/generate/pdf');
       wrap.style.display='';
+      frame.removeAttribute('src');
+      frame.srcdoc='<div style="display:flex;align-items:center;justify-content:center;height:100%;font-family:system-ui,sans-serif;color:#64748b;font-size:14px;">Building preview… this can take a moment on the first run.</div>';
       var resp=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(savedData)});
       if(!resp.ok){ wrap.style.display='none'; return; }
       var blob=await resp.blob();
       if(window.__pdfUrl){ try{URL.revokeObjectURL(window.__pdfUrl);}catch(e){} }
       window.__pdfUrl=URL.createObjectURL(blob); window.__pdfBlob=blob;
-      frame.src=window.__pdfUrl;
+      frame.removeAttribute('srcdoc'); frame.src=window.__pdfUrl;
     }catch(e){ var w=document.getElementById('pdfPreviewWrap'); if(w)w.style.display='none'; }
   }
   if(typeof window.generate==='function'){

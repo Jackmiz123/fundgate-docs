@@ -797,12 +797,16 @@ class Handler(BaseHTTPRequestHandler):
                 # deal's state has no CFDL disclosure of its own. The
                 # Prior_Balance_Amount / Third_Party_Amount boxes flow INTO
                 # whichever state disclosure renders (see each disclosure module).
-                if disc_bytes is None and data.get('includeNoStateCFD'):
-                    disc_bytes = build_nostate_disclosure_bytes(data)
+                # The non-state net disclosure is ADDED to the final PDF below
+                # (not as a replacement) when the "Print Non-State Disclosure With
+                # Agreement" toggle is on. The state disclosure always renders, and
+                # the prior-balance / third-party amounts flow into it.
                 if disc_bytes:
                     docx_bytes = merge_disclosure_into_contract(docx_bytes, disc_bytes)
                 if want_pdf:
                     out_bytes = docx_to_pdf(docx_bytes)
+                    if data.get('includeNoStateCFD'):
+                        out_bytes = _prepend_disclosure_pdf(build_nostate_disclosure_bytes(data), out_bytes)
                     mime      = 'application/pdf'
                     fname     = safe_filename(data, 'pdf')
                 else:
@@ -855,12 +859,16 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     disc_bytes = build_disclosure_bytes(data)
                 # No-state CFD only when the state has no disclosure of its own.
-                if disc_bytes is None and data.get('includeNoStateCFD'):
-                    disc_bytes = build_nostate_disclosure_bytes(data)
+                # The non-state net disclosure is ADDED to the final PDF below
+                # (not as a replacement) when the "Print Non-State Disclosure With
+                # Agreement" toggle is on. The state disclosure always renders, and
+                # the prior-balance / third-party amounts flow into it.
                 if disc_bytes:
                     docx_bytes = merge_disclosure_into_contract(docx_bytes, disc_bytes)
                 if want_pdf:
                     out_bytes = docx_to_pdf(docx_bytes)
+                    if data.get('includeNoStateCFD'):
+                        out_bytes = _prepend_disclosure_pdf(build_nostate_disclosure_bytes(data), out_bytes)
                     mime      = 'application/pdf'
                     fname     = safe_filename_fundkey(data, 'pdf')
                 else:
@@ -916,14 +924,18 @@ class Handler(BaseHTTPRequestHandler):
                     disc_bytes = build_va_disclosure_bytes(data)
                 else:
                     disc_bytes = build_disclosure_bytes(data)
-                if disc_bytes is None and data.get('includeNoStateCFD'):
-                    disc_bytes = build_nostate_disclosure_bytes(data)
+                # The non-state net disclosure is ADDED to the final PDF below
+                # (not as a replacement) when the "Print Non-State Disclosure With
+                # Agreement" toggle is on. The state disclosure always renders, and
+                # the prior-balance / third-party amounts flow into it.
                 if want_pdf:
                     # Ness uses the Modern-Clean HTML renderer (headless Chromium).
                     import ness_render
                     contract_pdf = ness_render.render_pdf(contract_docx, data)
                     # Disclosure pages (if any) go in front of the contract.
                     out_bytes = _prepend_disclosure_pdf(disc_bytes, contract_pdf) if disc_bytes else contract_pdf
+                    if data.get('includeNoStateCFD'):
+                        out_bytes = _prepend_disclosure_pdf(build_nostate_disclosure_bytes(data), out_bytes)
                     mime      = 'application/pdf'
                     fname     = safe_filename_ness(data, 'pdf')
                 else:
