@@ -151,6 +151,18 @@ select{text-transform:uppercase;}
     .landing-btn .lb-icon{font-size:36px;}
     .section-card{padding:16px;}
   }
+
+/* Live Deal Summary (efficiency add-on; display only, no inputs changed) */
+.deal-summary{position:fixed;right:18px;top:92px;width:234px;background:var(--card,#141b2d);border:1px solid var(--border,#2a3346);border-radius:14px;box-shadow:0 10px 34px rgba(0,0,0,.35);font-size:12.5px;z-index:900;display:none;overflow:hidden}
+.ds-head{display:flex;justify-content:space-between;align-items:center;padding:10px 14px;background:linear-gradient(135deg,var(--accent,#0077ff),var(--accent2,#00c2ff));color:#fff;font-weight:700;font-size:11.5px;letter-spacing:.4px;text-transform:uppercase}
+.ds-head button{background:rgba(255,255,255,.22);border:none;color:#fff;border-radius:6px;width:22px;height:22px;cursor:pointer;font-size:15px;line-height:1}
+.ds-body{padding:6px 14px 12px}
+.ds-row{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-bottom:1px solid rgba(125,140,160,.14)}
+.ds-row:last-child{border-bottom:none}
+.ds-row span{color:var(--muted,#8a97a8)}
+.ds-row b{color:var(--text,#eef2f8);font-weight:700;text-align:right}
+.ds-row.ds-hl b{color:var(--accent,#00c2ff)}
+@media(max-width:1250px){.deal-summary{display:none!important}}
 </style>
 </head>
 <body>
@@ -1595,6 +1607,79 @@ function showCloneBanner(merchantName) {
   document.body.appendChild(banner);
   setTimeout(() => { banner.style.transition = 'opacity .5s'; banner.style.opacity = '0'; setTimeout(() => banner.remove(), 500); }, 6000);
 }
+</script>
+
+<div id="dealSummary" class="deal-summary" aria-hidden="true">
+  <div class="ds-head"><span>Deal Summary</span><button type="button" id="dsToggle" title="collapse">&minus;</button></div>
+  <div class="ds-body" id="dsBody"></div>
+</div>
+<script>
+(function(){
+  function num(id){var el=document.getElementById(id);if(!el)return 0;var v=parseFloat((el.value||'').replace(/[^0-9.]/g,''));return isNaN(v)?0:v;}
+  function money(n){return '$'+(n||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});}
+  function feeVal(pctId,prefixId){var raw=num(pctId);var pre=document.getElementById(prefixId);var isDollar=pre&&(pre.textContent||'').indexOf('$')>=0;return isDollar?raw:num('Purchase_Price')*raw/100;}
+  function feeLabel(pctId,prefixId){var el=document.getElementById(pctId);if(!el)return '—';var raw=(el.value||'').trim();if(!raw)return '—';var pre=document.getElementById(prefixId);var isDollar=pre&&(pre.textContent||'').indexOf('$')>=0;return isDollar?money(num(pctId)):(raw.replace('%','')+'%');}
+  function visible(id){var el=document.getElementById(id);return el&&el.offsetParent!==null&&el.style.display!=='none';}
+  function entity(){try{if(typeof IS_NESS!=='undefined'&&IS_NESS)return 'Ness Capital';if(typeof IS_FUNDKEY!=='undefined'&&IS_FUNDKEY)return 'FundKey';}catch(e){}return 'FundGate';}
+  function dealType(){try{if(typeof DEAL_TYPE!=='undefined')return DEAL_TYPE;}catch(e){}return 'weekly';}
+  function update(){
+    var panel=document.getElementById('dealSummary'); if(!panel)return;
+    if(!visible('mainContent')){panel.style.display='none';return;}
+    panel.style.display='';
+    try{
+      var pp=num('Purchase_Price'),pa=num('Purchased_Amount');
+      var factor=pp>0?(pa/pp):0;
+      var ach=feeVal('ACH_Program_Fee_Percentage','ACH_Program_Fee_Prefix');
+      var orf=feeVal('Origination_Fee_Percentage','Origination_Fee_Prefix');
+      var fees=ach+orf;
+      var net=pp-fees-num('Prior_Balance_Amount')-num('Third_Party_Amount');
+      var dt=dealType();
+      var pay=dt==='daily'?num('Specific_Daily_Amount'):num('Specific_Weekly_Amount');
+      var specEl=document.getElementById('Specified_Percentage');
+      var spec=specEl&&specEl.value?specEl.value.replace('%','')+'%':'—';
+      var rows=[
+        ['Entity',entity(),0],['Deal',dt.charAt(0).toUpperCase()+dt.slice(1),0],
+        ['Purchase Price',money(pp),0],['Factor',factor?factor.toFixed(2):'—',0],
+        ['Purchased / RTR',money(pa),1],['Specified %',spec,0],
+        [(dt==='daily'?'Daily':'Weekly')+' Payment',money(pay),0],
+        ['ACH Fee',feeLabel('ACH_Program_Fee_Percentage','ACH_Program_Fee_Prefix'),0],
+        ['Origination Fee',feeLabel('Origination_Fee_Percentage','Origination_Fee_Prefix'),0],
+        ['Total Fees',money(fees),0],['Net Disbursed',money(net),1]
+      ];
+      var b=document.getElementById('dsBody');
+      if(b)b.innerHTML=rows.map(function(r){return '<div class="ds-row'+(r[2]?' ds-hl':'')+'"><span>'+r[0]+'</span><b>'+r[1]+'</b></div>';}).join('');
+    }catch(e){}
+  }
+  document.addEventListener('input',update,true);
+  document.addEventListener('change',update,true);
+  setInterval(update,1000);
+  // collapse toggle
+  document.addEventListener('click',function(e){
+    if(e.target&&e.target.id==='dsToggle'){var b=document.getElementById('dsBody');if(!b)return;var hid=b.style.display==='none';b.style.display=hid?'':'none';e.target.innerHTML=hid?'&minus;':'+';}
+  });
+  // Enter advances to the next step (contract wizard only; never on the final/generate action)
+  document.addEventListener('keydown',function(e){
+    if(e.key!=='Enter')return;
+    var t=e.target;
+    if(!t||t.tagName!=='INPUT'||t.type==='checkbox'||t.type==='button')return;
+    if(!visible('mainContent'))return;
+    var nx=document.getElementById('btnNext');
+    if(nx&&nx.offsetParent!==null&&/Continue/i.test(nx.textContent||'')){e.preventDefault();nx.click();}
+  });
+  // Autofocus first input when a step becomes visible
+  try{
+    var mo=new MutationObserver(function(muts){
+      muts.forEach(function(m){
+        var el=m.target;
+        if(el.classList&&el.classList.contains('section-card')&&el.classList.contains('visible')){
+          var inp=el.querySelector('input:not([readonly]):not([type=checkbox]):not([type=hidden]),select');
+          if(inp){try{inp.focus();}catch(e){}}
+        }
+      });
+    });
+    document.querySelectorAll('.section-card').forEach(function(c){mo.observe(c,{attributes:true,attributeFilter:['class']});});
+  }catch(e){}
+})();
 </script>
 </body>
 </html>
