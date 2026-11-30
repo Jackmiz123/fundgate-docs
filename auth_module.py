@@ -18,10 +18,11 @@ import hashlib
 
 PASSWORD = os.environ.get('SITE_PASSWORD', 'admin')
 COOKIE_NAME = 'fg_session'
-# Password required on EVERY visit to Past Deals — cookie expires in 5 minutes,
-# just long enough to let the page load and one API search/fetch round-trip
-# complete after login. After that, next click on Past Deals → password prompt.
-COOKIE_MINUTES = 5
+# Session length (minutes). Env-overridable via SESSION_MINUTES. Default 480
+# (8 hours) so a whole-site login lasts a normal working session and does not
+# expire while a deal is being filled out. The cookie is also session-only
+# (cleared when the browser closes); this is the hard server-side ceiling.
+COOKIE_MINUTES = int(os.environ.get('SESSION_MINUTES', '480'))
 _SECRET = hashlib.sha256(('fundgate-deals-v1::' + PASSWORD).encode()).digest()
 
 

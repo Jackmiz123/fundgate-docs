@@ -42,6 +42,12 @@ LOGIN_PAGE      = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'logi
 # Broker deployment flag. When set, the SAME codebase runs as the gated,
 # PDF-only, Past-Deals-hidden broker workspace. Off = the normal app, unchanged.
 BROKER_MODE = os.environ.get('BROKER_MODE', '').strip().lower() in ('1', 'true', 'yes', 'on')
+# SITE_LOCK: password-gate the ENTIRE site (login required before anything),
+# but keep every feature (letters, Past Deals, Word downloads) unlike BROKER_MODE.
+# Turn on by setting env SITE_LOCK=on and SITE_PASSWORD=<your password> on Render.
+SITE_LOCK = os.environ.get('SITE_LOCK', '').strip().lower() in ('1', 'true', 'yes', 'on')
+# GATE = any mode that requires a login to use the site.
+GATE = BROKER_MODE or SITE_LOCK
 
 SIGNER2_BLOCKS_DIR = os.path.dirname(os.path.abspath(__file__))
 
@@ -646,7 +652,7 @@ class Handler(BaseHTTPRequestHandler):
         # Strip query string for path matching (e.g. /?clone=1 -> /)
         from urllib.parse import urlparse
         path_only = urlparse(self.path).path
-        if BROKER_MODE:
+        if GATE:
             # Whole-site gate: no session -> login screen for any path.
             if not auth_module.is_valid_cookie(self.headers.get('Cookie', '')):
                 self.send_response(200)
@@ -654,6 +660,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(open(LOGIN_PAGE,'rb').read())
                 return
+        if BROKER_MODE:
             # Past Deals browsing is not exposed to the broker.
             if path_only in ('/deals', '/deals/') or path_only.startswith('/deals/search') \
                or path_only == '/deals/check-auth' or (path_only.startswith('/deals/') and len(path_only.split('/')) == 3):
@@ -722,7 +729,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         # Login endpoint for the broker gate (public, pre-auth).
-        if self.path in ('/login', '/deals/login') and BROKER_MODE:
+        if self.path in ('/login', '/deals/login') and GATE:
             length = int(self.headers.get('Content-Length', 0))
             try:
                 payload = json.loads(self.rfile.read(length))
@@ -740,8 +747,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(b'{"ok":false}')
             return
-        # In broker mode everything past this point needs a valid session.
-        if BROKER_MODE and not auth_module.is_valid_cookie(self.headers.get('Cookie', '')):
+        # When the site is gated, everything past this point needs a valid session.
+        if GATE and not auth_module.is_valid_cookie(self.headers.get('Cookie', '')):
             self.send_response(401); self.send_header('Content-Type','application/json'); self.end_headers()
             self.wfile.write(b'{"error":"unauthorized"}'); return
         # Broker builds only generate contracts — payoff / zero-balance letters are blocked.
