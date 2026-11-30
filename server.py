@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """FundGate Weekly Contract Generator — Render.com deployment"""
-import http.server, json, zipfile, re, os, subprocess, tempfile, shutil, io
+import http.server, json, zipfile, re, os, subprocess, tempfile, shutil, io, hmac
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from disclosure_module import build_disclosure_bytes
 from cfd_nostate_module import build_nostate_disclosure_bytes
@@ -48,6 +48,19 @@ BROKER_MODE = os.environ.get('BROKER_MODE', '').strip().lower() in ('1', 'true',
 SITE_LOCK = os.environ.get('SITE_LOCK', '').strip().lower() in ('1', 'true', 'yes', 'on')
 # GATE = any mode that requires a login to use the site.
 GATE = BROKER_MODE or SITE_LOCK
+# API_KEY: shared secret for machine clients (the FundGate assistant). When the
+# site is gated, a POST to /generate/* is authorized by EITHER the login cookie
+# (humans) OR the header `X-FundGate-Key: <API_KEY>` (machines). A machine call
+# with a good key is served immediately — no login page, no redirect, no cookie.
+API_KEY = os.environ.get('API_KEY', '').strip()
+
+
+def _api_key_ok(handler):
+    """True if the request carries the correct X-FundGate-Key header."""
+    if not API_KEY:
+        return False
+    sent = handler.headers.get('X-FundGate-Key', '') or ''
+    return hmac.compare_digest(sent, API_KEY)
 
 SIGNER2_BLOCKS_DIR = os.path.dirname(os.path.abspath(__file__))
 
@@ -747,10 +760,16 @@ class Handler(BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(b'{"ok":false}')
             return
-        # When the site is gated, everything past this point needs a valid session.
-        if GATE and not auth_module.is_valid_cookie(self.headers.get('Cookie', '')):
-            self.send_response(401); self.send_header('Content-Type','application/json'); self.end_headers()
-            self.wfile.write(b'{"error":"unauthorized"}'); return
+        # When the site is gated, everything past this point needs authorization:
+        # a machine client's API key OR a human's login cookie. This is a POST
+        # handler, so it always answers with 401 JSON and NEVER an HTML redirect
+        # (a redirect would be a 200 the calling app would mistake for a PDF).
+        if GATE and not _api_key_ok(self) and not auth_module.is_valid_cookie(self.headers.get('Cookie', '')):
+            self.send_response(401)
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Access-Control-Allow-Origin', '*')
+            self.end_headers()
+            self.wfile.write(b'{"error":"bad key"}'); return
         # Broker builds only generate contracts — payoff / zero-balance letters are blocked.
         if BROKER_MODE and (self.path.startswith('/generate/payoff') or self.path.startswith('/generate/zerobalance')):
             self.send_response(404); self.send_header('Content-Type','application/json'); self.end_headers()
