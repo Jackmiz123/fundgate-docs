@@ -23,6 +23,15 @@ ENTITY_CFG = {
         'email': 'admin@fundkeyllc.com',
         'acct': '110041639',
     },
+    # Ness Capital is a DBA of FundGate LLC. Its own Optimum receiving account
+    # (110052461, same ABA/routing as the others). Ness name/logo/email only;
+    # no FundGate wording in the letter.
+    'ness': {
+        'template': 'NESS_TEMPLATE_WEEKLY.docx',
+        'name': 'Ness Capital',
+        'email': 'admin@nesscapitalfunding.com',
+        'acct': '110052461',
+    },
 }
 
 
