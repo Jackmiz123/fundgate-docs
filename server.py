@@ -698,6 +698,17 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 self.send_response(401); self.send_header('Content-Type','application/json'); self.end_headers()
                 self.wfile.write(b'{"ok":false}')
+        elif self.path.startswith('/deals/count'):
+            if not (_api_key_ok(self) or auth_module.is_valid_cookie(self.headers.get('Cookie', ''))):
+                self.send_response(401); self.send_header('Content-Type','application/json'); self.end_headers()
+                self.wfile.write(b'{"error":"unauthorized"}'); return
+            if not db_module.is_configured():
+                self.send_response(503); self.send_header('Content-Type','application/json'); self.end_headers()
+                self.wfile.write(b'{"error":"db not configured"}'); return
+            info = db_module.count_deals()
+            self.send_response(200); self.send_header('Content-Type','application/json')
+            self.send_header('Access-Control-Allow-Origin','*'); self.end_headers()
+            self.wfile.write(json.dumps(info, default=str).encode())
         elif self.path.startswith('/deals/search'):
             if not self._require_auth(): return
             from urllib.parse import urlparse, parse_qs
