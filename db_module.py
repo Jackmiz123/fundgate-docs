@@ -151,6 +151,43 @@ def search_deals(query='', entity=None, limit=50):
     return []
 
 
+def _exact_count(extra_params=None):
+    """Exact row count via PostgREST Content-Range header (works past 1000)."""
+    params = [('select', 'id')]
+    if extra_params:
+        params += extra_params
+    url = f'{SUPABASE_URL}/rest/v1/{TABLE}?' + urllib.parse.urlencode(params, doseq=True, safe='*.,()')
+    req = urllib.request.Request(url, method='GET',
+                                headers=_headers({'Prefer': 'count=exact', 'Range': '0-0'}))
+    try:
+        with urllib.request.urlopen(req, timeout=_TIMEOUT) as r:
+            cr = r.headers.get('Content-Range') or ''   # "0-0/1234" or "*/1234"
+            if '/' in cr:
+                tail = cr.split('/')[-1].strip()
+                return int(tail) if tail.isdigit() else None
+    except Exception as e:
+        print(f'[db] count error: {e}')
+    return None
+
+
+def count_deals():
+    """All-time totals: overall count, earliest/latest dates, per-entity counts."""
+    if not is_configured():
+        return {'configured': False}
+    out = {'configured': True, 'total': _exact_count()}
+    _, first = _request('GET', TABLE, params=[('select', 'created_at'), ('order', 'created_at.asc'), ('limit', '1')])
+    _, last  = _request('GET', TABLE, params=[('select', 'created_at'), ('order', 'created_at.desc'), ('limit', '1')])
+    out['earliest'] = (first[0]['created_at'] if isinstance(first, list) and first else None)
+    out['latest']   = (last[0]['created_at'] if isinstance(last, list) and last else None)
+    by = {}
+    for ent in ('FundGate', 'FundKey', 'Ness Capital'):
+        c = _exact_count([('entity', f'eq.{ent}')])
+        if c is not None:
+            by[ent] = c
+    out['by_entity'] = by
+    return out
+
+
 def get_deal(deal_id):
     """Fetch a single deal by id (including full_data for cloning)."""
     if not is_configured() or not deal_id:
