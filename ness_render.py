@@ -457,6 +457,9 @@ def render_pdf(docx_bytes, data):
         with sync_playwright() as p:
             b=p.chromium.launch(args=['--no-sandbox','--disable-dev-shm-usage'])
             pg=b.new_page(); pg.goto('file://'+hp); pg.wait_for_timeout(400)
+            # Page numbers are stamped on the FINAL assembled PDF (contract +
+            # any prepended disclosure) so numbering is continuous across the
+            # whole document — see _stamp_page_numbers in server.py.
             pdf=pg.pdf(format='Letter', print_background=True); b.close()
         return pdf
     finally:

@@ -630,6 +630,33 @@ def _prepend_disclosure_pdf(disc_docx_bytes, contract_pdf_bytes):
         print(f'[ness] disclosure prepend failed, returning contract only: {_e}')
         return contract_pdf_bytes
 
+def _stamp_page_numbers(pdf_bytes):
+    """Draw 'Page X of Y' centered near the bottom of every page of the final
+    Ness PDF (disclosure pages + contract), so numbering is continuous across
+    the whole document. Best-effort: returns the input unchanged on any error."""
+    try:
+        import fitz  # PyMuPDF
+    except Exception as _e:
+        print(f'[ness] page-number stamp skipped (PyMuPDF unavailable): {_e}')
+        return pdf_bytes
+    try:
+        doc = fitz.open(stream=pdf_bytes, filetype='pdf')
+        total = doc.page_count
+        for i, page in enumerate(doc, start=1):
+            txt = f'Page {i} of {total}'
+            fs = 8
+            tw = fitz.get_text_length(txt, fontname='helv', fontsize=fs)
+            x = (page.rect.width - tw) / 2.0
+            y = page.rect.height - 30          # ~0.42in from the bottom edge
+            page.insert_text((x, y), txt, fontname='helv', fontsize=fs,
+                             color=(0.482, 0.541, 0.502))   # Ness muted grey (#7b8a80)
+        out = doc.tobytes()
+        doc.close()
+        return out
+    except Exception as _e:
+        print(f'[ness] page-number stamp failed: {_e}')
+        return pdf_bytes
+
 def safe_filename(data, ext):
     deal = data.get('dealType', 'weekly').capitalize()
     dba  = re.sub(r'\s+', '_', data.get('Merchant_DBA') or data.get('Merchant_Legal_Name','Contract'))
@@ -947,6 +974,9 @@ class Handler(BaseHTTPRequestHandler):
                     out_bytes = _prepend_disclosure_pdf(disc_bytes, contract_pdf) if disc_bytes else contract_pdf
                     if data.get('includeNoStateCFD'):
                         out_bytes = _prepend_disclosure_pdf(build_nostate_disclosure_bytes(data), out_bytes)
+                    # Stamp continuous "Page X of Y" across the whole assembled
+                    # document (disclosure pages + contract).
+                    out_bytes = _stamp_page_numbers(out_bytes)
                     mime      = 'application/pdf'
                     fname     = safe_filename_ness(data, 'pdf')
                 else:

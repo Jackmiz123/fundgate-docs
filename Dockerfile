@@ -14,7 +14,7 @@ WORKDIR /app
 COPY . .
 
 # Install Python dependencies
-RUN pip install --no-cache-dir python-docx playwright pypdf
+RUN pip install --no-cache-dir python-docx playwright pypdf pymupdf
 
 # Headless Chromium (+ system libs) for the Ness Modern-Clean PDF renderer.
 # FundGate/FundKey still use LibreOffice above; only Ness (/generate/dba) uses Chromium.
