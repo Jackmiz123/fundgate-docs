@@ -657,6 +657,193 @@ def _stamp_page_numbers(pdf_bytes):
         print(f'[ness] page-number stamp failed: {_e}')
         return pdf_bytes
 
+# --- Font subset-prefix handling -----------------------------------------
+# LibreOffice numbers each PDF's font subsets starting at BAAAAA, so when two
+# separately rendered PDFs are page-merged with pypdf (the Ness path), two
+# different fonts can end up sharing one 6-letter prefix (e.g. BAAAAA used by
+# both LiberationSans-Bold and LiberationSerif). Some downstream processors
+# choke on that. These helpers (1) make every embedded subset prefix unique
+# across the whole file, and (2) refuse to emit a PDF that still has a
+# collision or that fails to extract as text. Renaming only touches font-name
+# metadata; glyphs are referenced by resource key, so layout is unchanged.
+_SUBSET_RE = re.compile(r'^([A-Z]{6})\+(.*)$')
+
+def _iter_font_dicts(writer):
+    """Yield every unique font dictionary (dedup by object identity), walking
+    each page's /Resources/Font and recursing into Form XObject resources."""
+    seen_fonts, seen_res = set(), set()
+    def walk(res):
+        if res is None:
+            return
+        res = res.get_object()
+        if id(res) in seen_res:
+            return
+        seen_res.add(id(res))
+        fonts = res.get('/Font')
+        if fonts is not None:
+            fonts = fonts.get_object()
+            for k in list(fonts.keys()):
+                fobj = fonts[k].get_object()
+                if id(fobj) not in seen_fonts:
+                    seen_fonts.add(id(fobj))
+                    yield fobj
+        xobjs = res.get('/XObject')
+        if xobjs is not None:
+            xobjs = xobjs.get_object()
+            for k in list(xobjs.keys()):
+                sub = xobjs[k].get_object().get('/Resources')
+                if sub is not None:
+                    yield from walk(sub)
+    for page in writer.pages:
+        yield from walk(page.get('/Resources'))
+
+def _font_name_fields(fobj):
+    """For a subset-prefixed font return (basename, prefix, setters, identity),
+    else None. `setters` are the (dict, key) pairs to rewrite together: for a
+    simple font that is /BaseFont plus the descriptor's /FontName; for Type0 it
+    is the Type0 /BaseFont, the descendant CIDFont /BaseFont and the descriptor
+    /FontName. `identity` keys dicts that are the same physical embedded font."""
+    base = fobj.get('/BaseFont')
+    if base is None:
+        return None
+    m = _SUBSET_RE.match(str(base).lstrip('/'))
+    if not m:
+        return None
+    prefix, basename = m.group(1), m.group(2)
+    setters = [(fobj, '/BaseFont')]
+    descriptor = None
+    if fobj.get('/Subtype') == '/Type0':
+        desc_fonts = fobj.get('/DescendantFonts')
+        if desc_fonts is not None:
+            desc_fonts = desc_fonts.get_object()
+            for i in range(len(desc_fonts)):
+                cid = desc_fonts[i].get_object()
+                if cid.get('/BaseFont') is not None:
+                    setters.append((cid, '/BaseFont'))
+                d = cid.get('/FontDescriptor')
+                if d is not None:
+                    descriptor = d.get_object()
+                    if descriptor.get('/FontName') is not None:
+                        setters.append((descriptor, '/FontName'))
+    else:
+        d = fobj.get('/FontDescriptor')
+        if d is not None:
+            descriptor = d.get_object()
+            if descriptor.get('/FontName') is not None:
+                setters.append((descriptor, '/FontName'))
+    identity = id(descriptor) if descriptor is not None else id(fobj)
+    return basename, prefix, setters, identity
+
+def _dedupe_font_prefixes(pdf_bytes):
+    """Make every embedded subset prefix unique across the whole file. Keeps the
+    first font on a shared prefix and reassigns the rest. Best-effort: returns
+    the input unchanged on any error (the clean-check below is the real gate)."""
+    try:
+        import io as _io, itertools, string
+        from pypdf import PdfWriter
+        from pypdf.generic import NameObject
+        writer = PdfWriter(clone_from=_io.BytesIO(pdf_bytes))
+        units = []
+        by_identity = {}
+        for fobj in _iter_font_dicts(writer):
+            info = _font_name_fields(fobj)
+            if info is None:
+                continue
+            units.append(info)
+            by_identity.setdefault(info[3], info[1])
+        taken = set(by_identity.values())
+        def _fresh():
+            for combo in itertools.product(string.ascii_uppercase, repeat=6):
+                p = ''.join(combo)
+                if p not in taken:
+                    yield p
+        gen = _fresh()
+        prefix_identities = {}
+        for identity, prefix in by_identity.items():
+            prefix_identities.setdefault(prefix, []).append(identity)
+        final_prefix = {}
+        for prefix, identities in prefix_identities.items():
+            for n, identity in enumerate(identities):
+                if n == 0:
+                    final_prefix[identity] = prefix
+                else:
+                    newp = next(gen); taken.add(newp)
+                    final_prefix[identity] = newp
+        for basename, prefix, setters, identity in units:
+            newp = final_prefix[identity]
+            if newp == prefix:
+                continue
+            for dict_obj, key in setters:
+                dict_obj[NameObject(key)] = NameObject('/' + newp + '+' + basename)
+        buf = _io.BytesIO()
+        writer.write(buf)
+        return buf.getvalue()
+    except Exception as _e:
+        print(f'[font] prefix dedupe failed, returning input unchanged: {_e}')
+        return pdf_bytes
+
+def _find_prefix_collisions(pdf_bytes):
+    """Return [(prefix, [basenames])] where one subset prefix is shared by two
+    or more different fonts."""
+    from pypdf import PdfReader
+    reader = PdfReader(io.BytesIO(pdf_bytes))
+    prefix_map, seen = {}, set()
+    def walk(res):
+        if res is None:
+            return
+        res = res.get_object()
+        if id(res) in seen:
+            return
+        seen.add(id(res))
+        fonts = res.get('/Font')
+        if fonts is not None:
+            fonts = fonts.get_object()
+            for k in list(fonts.keys()):
+                raw = str(fonts[k].get_object().get('/BaseFont', '')).lstrip('/')
+                m = _SUBSET_RE.match(raw)
+                if m:
+                    prefix_map.setdefault(m.group(1), set()).add(m.group(2))
+        xobjs = res.get('/XObject')
+        if xobjs is not None:
+            xobjs = xobjs.get_object()
+            for k in list(xobjs.keys()):
+                sub = xobjs[k].get_object().get('/Resources')
+                if sub is not None:
+                    walk(sub)
+    for page in reader.pages:
+        walk(page.get('/Resources'))
+    return [(p, sorted(n)) for p, n in prefix_map.items() if len(n) > 1]
+
+def _extraction_problems(pdf_bytes):
+    """Return 1-based page numbers that draw glyphs but extract no alphanumeric
+    text (the 'all pages come out as glyph IDs' failure mode)."""
+    import fitz
+    bad = []
+    doc = fitz.open(stream=pdf_bytes, filetype='pdf')
+    try:
+        for i, page in enumerate(doc, start=1):
+            if not page.get_text('words'):
+                continue
+            if not any(c.isalnum() for c in page.get_text('text')):
+                bad.append(i)
+    finally:
+        doc.close()
+    return bad
+
+def _assert_pdf_clean(pdf_bytes, label='contract'):
+    """Deterministic gate run on every PDF before it is served: refuse to emit a
+    document where two fonts share a subset prefix, or where a page draws glyphs
+    but extracts no text. Returns the bytes unchanged on success; raises so the
+    document never goes out on failure."""
+    collisions = _find_prefix_collisions(pdf_bytes)
+    if collisions:
+        detail = '; '.join(f'{p}: {", ".join(n)}' for p, n in collisions)
+        raise Exception(f'{label}: font subset-prefix collision ({detail})')
+    bad = _extraction_problems(pdf_bytes)
+    if bad:
+        raise Exception(f'{label}: text did not extract as text on page(s) {bad}')
+    return pdf_bytes
+
 def safe_filename(data, ext):
     deal = data.get('dealType', 'weekly').capitalize()
     dba  = re.sub(r'\s+', '_', data.get('Merchant_DBA') or data.get('Merchant_Legal_Name','Contract'))
@@ -841,10 +1028,15 @@ class Handler(BaseHTTPRequestHandler):
                 # the prior-balance / third-party amounts flow into it.
                 if disc_bytes:
                     docx_bytes = merge_disclosure_into_contract(docx_bytes, disc_bytes)
+                # Non-state net disclosure: splice it into the .docx too (in
+                # front of everything) and render once, instead of page-merging a
+                # separate PDF. One LibreOffice render keeps font subsets uniquely
+                # numbered, so there is no subset-prefix collision on this path.
+                if data.get('includeNoStateCFD'):
+                    docx_bytes = merge_disclosure_into_contract(docx_bytes, build_nostate_disclosure_bytes(data))
                 if want_pdf:
                     out_bytes = docx_to_pdf(docx_bytes)
-                    if data.get('includeNoStateCFD'):
-                        out_bytes = _prepend_disclosure_pdf(build_nostate_disclosure_bytes(data), out_bytes)
+                    out_bytes = _assert_pdf_clean(out_bytes, 'FundGate')
                     mime      = 'application/pdf'
                     fname     = safe_filename(data, 'pdf')
                 else:
@@ -903,10 +1095,13 @@ class Handler(BaseHTTPRequestHandler):
                 # the prior-balance / third-party amounts flow into it.
                 if disc_bytes:
                     docx_bytes = merge_disclosure_into_contract(docx_bytes, disc_bytes)
+                # Non-state net disclosure: splice into the .docx and render once
+                # (no separate-PDF page merge), so no font subset-prefix collision.
+                if data.get('includeNoStateCFD'):
+                    docx_bytes = merge_disclosure_into_contract(docx_bytes, build_nostate_disclosure_bytes(data))
                 if want_pdf:
                     out_bytes = docx_to_pdf(docx_bytes)
-                    if data.get('includeNoStateCFD'):
-                        out_bytes = _prepend_disclosure_pdf(build_nostate_disclosure_bytes(data), out_bytes)
+                    out_bytes = _assert_pdf_clean(out_bytes, 'FundKey')
                     mime      = 'application/pdf'
                     fname     = safe_filename_fundkey(data, 'pdf')
                 else:
@@ -977,6 +1172,12 @@ class Handler(BaseHTTPRequestHandler):
                     # Stamp continuous "Page X of Y" across the whole assembled
                     # document (disclosure pages + contract).
                     out_bytes = _stamp_page_numbers(out_bytes)
+                    # The Ness contract (Chromium) and the disclosures (LibreOffice)
+                    # are rendered separately and page-merged above, so their font
+                    # subsets can share prefixes. Make every prefix unique file-wide
+                    # as the final step, then gate on the clean-check.
+                    out_bytes = _dedupe_font_prefixes(out_bytes)
+                    out_bytes = _assert_pdf_clean(out_bytes, 'Ness Capital')
                     mime      = 'application/pdf'
                     fname     = safe_filename_ness(data, 'pdf')
                 else:
