@@ -783,12 +783,13 @@ def _dedupe_font_prefixes(pdf_bytes):
         return pdf_bytes
 
 def _find_prefix_collisions(pdf_bytes):
-    """Return [(prefix, [basenames])] where one subset prefix is shared by two
-    or more different fonts."""
+    """Return [(prefix, [basenames], [1-based pages])] where one subset prefix is
+    shared by two or more different fonts, with the pages the prefix appears on."""
     from pypdf import PdfReader
     reader = PdfReader(io.BytesIO(pdf_bytes))
-    prefix_map, seen = {}, set()
-    def walk(res):
+    names, pages = {}, {}    # prefix -> set(basenames) / set(page numbers)
+    seen = set()
+    def walk(res, pageno):
         if res is None:
             return
         res = res.get_object()
@@ -802,17 +803,19 @@ def _find_prefix_collisions(pdf_bytes):
                 raw = str(fonts[k].get_object().get('/BaseFont', '')).lstrip('/')
                 m = _SUBSET_RE.match(raw)
                 if m:
-                    prefix_map.setdefault(m.group(1), set()).add(m.group(2))
+                    names.setdefault(m.group(1), set()).add(m.group(2))
+                    pages.setdefault(m.group(1), set()).add(pageno)
         xobjs = res.get('/XObject')
         if xobjs is not None:
             xobjs = xobjs.get_object()
             for k in list(xobjs.keys()):
                 sub = xobjs[k].get_object().get('/Resources')
                 if sub is not None:
-                    walk(sub)
-    for page in reader.pages:
-        walk(page.get('/Resources'))
-    return [(p, sorted(n)) for p, n in prefix_map.items() if len(n) > 1]
+                    walk(sub, pageno)
+    for i, page in enumerate(reader.pages, start=1):
+        seen.clear()   # count a shared resource dict once per page it appears on
+        walk(page.get('/Resources'), i)
+    return [(p, sorted(n), sorted(pages[p])) for p, n in names.items() if len(n) > 1]
 
 def _extraction_problems(pdf_bytes):
     """Return 1-based page numbers that draw glyphs but extract no alphanumeric
@@ -830,18 +833,31 @@ def _extraction_problems(pdf_bytes):
         doc.close()
     return bad
 
+class PdfGateError(Exception):
+    """Raised when the pre-send clean-check rejects a PDF. Routes turn this into
+    a 422 with the message as the plain-text body, so our retry-on-5xx logic does
+    not burn attempts on a deterministic, non-retryable failure."""
+    pass
+
 def _assert_pdf_clean(pdf_bytes, label='contract'):
     """Deterministic gate run on every PDF before it is served: refuse to emit a
     document where two fonts share a subset prefix, or where a page draws glyphs
-    but extracts no text. Returns the bytes unchanged on success; raises so the
-    document never goes out on failure."""
+    but extracts no text. Returns the bytes unchanged on success; raises
+    PdfGateError (-> HTTP 422) with a plain reason naming the check and page so
+    the document never goes out on failure."""
     collisions = _find_prefix_collisions(pdf_bytes)
     if collisions:
-        detail = '; '.join(f'{p}: {", ".join(n)}' for p, n in collisions)
-        raise Exception(f'{label}: font subset-prefix collision ({detail})')
+        parts = []
+        for prefix, fonts, pages in collisions:
+            pg = ', '.join(str(x) for x in pages)
+            parts.append(f'prefix {prefix} shared by {" and ".join(fonts)} on page(s) {pg}')
+        raise PdfGateError(
+            f'{label}: font subset-prefix collision (not sent) - ' + '; '.join(parts))
     bad = _extraction_problems(pdf_bytes)
     if bad:
-        raise Exception(f'{label}: text did not extract as text on page(s) {bad}')
+        pg = ', '.join(str(x) for x in bad)
+        raise PdfGateError(
+            f'{label}: text did not extract as text on page(s) {pg} (not sent)')
     return pdf_bytes
 
 def safe_filename(data, ext):
@@ -1056,6 +1072,14 @@ class Handler(BaseHTTPRequestHandler):
                     db_module.save_deal(data, entity='FundGate', deal_type=deal_type)
                 except Exception as _save_err:
                     print(f'[db] auto-save failed: {_save_err}')
+            except PdfGateError as ge:
+                body = str(ge).encode()
+                self.send_response(422)
+                self.send_header('Content-Type','text/plain; charset=utf-8')
+                self.send_header('Content-Length', str(len(body)))
+                self.send_header('Access-Control-Allow-Origin','*')
+                self.end_headers()
+                self.wfile.write(body)
             except Exception as e:
                 self.send_response(500)
                 self.send_header('Content-Type','application/json')
@@ -1121,6 +1145,14 @@ class Handler(BaseHTTPRequestHandler):
                     db_module.save_deal(data, entity='Fundkey', deal_type=deal_type)
                 except Exception as _save_err:
                     print(f'[db] auto-save failed: {_save_err}')
+            except PdfGateError as ge:
+                body = str(ge).encode()
+                self.send_response(422)
+                self.send_header('Content-Type','text/plain; charset=utf-8')
+                self.send_header('Content-Length', str(len(body)))
+                self.send_header('Access-Control-Allow-Origin','*')
+                self.end_headers()
+                self.wfile.write(body)
             except Exception as e:
                 self.send_response(500)
                 self.send_header('Content-Type','application/json')
@@ -1199,6 +1231,14 @@ class Handler(BaseHTTPRequestHandler):
                     db_module.save_deal(data, entity='Ness Capital', deal_type=deal_type)
                 except Exception as _save_err:
                     print(f'[db] auto-save failed: {_save_err}')
+            except PdfGateError as ge:
+                body = str(ge).encode()
+                self.send_response(422)
+                self.send_header('Content-Type','text/plain; charset=utf-8')
+                self.send_header('Content-Length', str(len(body)))
+                self.send_header('Access-Control-Allow-Origin','*')
+                self.end_headers()
+                self.wfile.write(body)
             except Exception as e:
                 self.send_response(500)
                 self.send_header('Content-Type','application/json')
